@@ -1,0 +1,92 @@
+services:
+  mysql:
+    image: mysql:8.4
+    container_name: carwash-mysql
+    environment:
+      MYSQL_ROOT_PASSWORD: ${MYSQL_ROOT_PASSWORD:-rootpass}
+      MYSQL_DATABASE: ${AUTH_DB_NAME:-authdb}
+      MYSQL_USER: ${AUTH_DB_USER:-authuser}
+      MYSQL_PASSWORD: ${AUTH_DB_PASSWORD:-authpass}
+    ports:
+      - "3306:3306"
+    volumes:
+      - mysql_data:/var/lib/mysql
+    healthcheck:
+      test: ["CMD", "mysqladmin", "ping", "-h", "localhost", "-uroot", "-p${MYSQL_ROOT_PASSWORD:-rootpass}"]
+      interval: 10s
+      timeout: 5s
+      retries: 10
+
+  postgres:
+    image: postgres:16-alpine
+    container_name: carwash-postgres
+    environment:
+      POSTGRES_DB: ${CARWASH_DB_NAME:-carwashdb}
+      POSTGRES_USER: ${CARWASH_DB_USER:-carwashuser}
+      POSTGRES_PASSWORD: ${CARWASH_DB_PASSWORD:-carwashpass}
+    ports:
+      - "5432:5432"
+    volumes:
+      - postgres_data:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U ${CARWASH_DB_USER:-carwashuser} -d ${CARWASH_DB_NAME:-carwashdb}"]
+      interval: 10s
+      timeout: 5s
+      retries: 10
+
+  auth-service:
+    build:
+      context: ./auth-service
+    container_name: auth-service
+    depends_on:
+      mysql:
+        condition: service_healthy
+    environment:
+      DB_HOST: ${AUTH_DB_HOST:-mysql}
+      DB_PORT: ${AUTH_DB_PORT:-3306}
+      DB_NAME: ${AUTH_DB_NAME:-authdb}
+      DB_USER: ${AUTH_DB_USER:-authuser}
+      DB_PASSWORD: ${AUTH_DB_PASSWORD:-authpass}
+      JWT_SECRET: ${JWT_SECRET:-change_this_super_secret_key_1234567890}
+      JWT_EXPIRATION: ${JWT_EXPIRATION:-86400000}
+      PORT: ${AUTH_PORT:-8081}
+      CORS_ALLOWED_ORIGINS: ${AUTH_CORS_ALLOWED_ORIGINS:-http://localhost:3000}
+    ports:
+      - "8081:8081"
+
+  carwash-service:
+    build:
+      context: ./carwash-service
+    container_name: carwash-service
+    depends_on:
+      postgres:
+        condition: service_healthy
+    environment:
+      DB_HOST: ${CARWASH_DB_HOST:-postgres}
+      DB_PORT: ${CARWASH_DB_PORT:-5432}
+      DB_NAME: ${CARWASH_DB_NAME:-carwashdb}
+      DB_USER: ${CARWASH_DB_USER:-carwashuser}
+      DB_PASSWORD: ${CARWASH_DB_PASSWORD:-carwashpass}
+      JWT_SECRET: ${JWT_SECRET:-change_this_super_secret_key_1234567890}
+      AUTH_SERVICE_URL: ${AUTH_SERVICE_URL:-http://auth-service:8081}
+      PORT: ${CARWASH_PORT:-8082}
+      CORS_ALLOWED_ORIGINS: ${CARWASH_CORS_ALLOWED_ORIGINS:-http://localhost:3000}
+    ports:
+      - "8082:8082"
+
+  frontend:
+    build:
+      context: ./frontend
+    container_name: carwash-frontend
+    depends_on:
+      - auth-service
+      - carwash-service
+    environment:
+      VITE_AUTH_API_URL: ${VITE_AUTH_API_URL:-http://localhost:8081}
+      VITE_CARWASH_API_URL: ${VITE_CARWASH_API_URL:-http://localhost:8082}
+    ports:
+      - "3000:80"
+
+volumes:
+  mysql_data:
+  postgres_data:
